@@ -1,0 +1,41 @@
+# Dependencies
+mcp-server/node_modules/
+
+# Minecraft Server
+server/world/
+server/world_nether/
+server/world_the_end/
+server/crash-reports/
+server/logs/
+server/*.log
+server/usercache.json
+server/replay(recordings/
+server/banned-ips.json
+server/banned-players.json
+server/ops.json
+server/whitelist.json
+server/world_stats/
+server/world_data/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+
+# Build
+dist/
+build/
