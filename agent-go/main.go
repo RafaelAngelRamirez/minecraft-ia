@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 )
 
 const (
-	mqttBroker    = "tcp://localhost:1883"
+	mqttBroker     = "tcp://localhost:1883"
 	mqttPlayerChat = "minecraft/player/chat"
 	mqttAgentCmd   = "minecraft/agent/commands"
 )
@@ -33,19 +34,53 @@ type AgentCommand struct {
 	Params map[string]interface{} `json:"params"`
 }
 
-var mqttClient mqtt.Client
+var (
+	mqttClient     mqtt.Client
+	opencodeClient *opencode.Client
+	sessionID      string
+	sessionMu      sync.Mutex
+)
 
 func main() {
 	fmt.Println("[Agent] Minecraft Agent starting...")
 
-	initMqtt()
 	initOpencode()
+	initMqtt()
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
 	<-sigChan
 	fmt.Println("[Agent] Shutting down...")
+}
+
+func initOpencode() {
+	baseURL := os.Getenv("OPENCODE_BASE_URL")
+	if baseURL == "" {
+		baseURL = "http://localhost:3000"
+	}
+	opencodeClient = opencode.NewClient(option.WithBaseURL(baseURL))
+
+	go connectOpencodeSession()
+}
+
+func connectOpencodeSession() {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		session, err := opencodeClient.Session.New(ctx, opencode.SessionNewParams{})
+		cancel()
+
+		if err == nil {
+			sessionMu.Lock()
+			sessionID = session.ID
+			sessionMu.Unlock()
+			fmt.Printf("[Agent] OpenCode session created: %s\n", sessionID)
+			return
+		}
+
+		fmt.Printf("[Agent] OpenCode not ready, retrying in 10s: %v\n", err)
+		time.Sleep(10 * time.Second)
+	}
 }
 
 func initMqtt() {
@@ -74,11 +109,6 @@ func initMqtt() {
 	mqttClient = client
 }
 
-func initOpencode() {
-	// OpenCode client reads from environment or defaults to localhost
-	_ = opencode.NewClient()
-}
-
 func handlePlayerChat(client mqtt.Client, msg mqtt.Message) {
 	var playerMsg PlayerMessage
 	if err := json.Unmarshal(msg.Payload(), &playerMsg); err != nil {
@@ -88,31 +118,51 @@ func handlePlayerChat(client mqtt.Client, msg mqtt.Message) {
 
 	fmt.Printf("[Agent] Player %s: %s (%s)\n", playerMsg.Username, playerMsg.Message, playerMsg.Type)
 
-	processCommand(playerMsg.Username, playerMsg.Message)
+	go processCommand(playerMsg.Username, playerMsg.Message)
 }
 
 func processCommand(username, userMessage string) {
 	fmt.Printf("[Agent] Processing: %s from %s\n", userMessage, username)
 
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+
+	if sessionID == "" {
+		notifyUser(username, "El agente no está conectado a OpenCode. Reinicia con ./start-all.sh")
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	prompt := fmt.Sprintf("El jugador '%s' en Minecraft dice: '%s'. Ejecuta la accion apropiada usando las herramientas MCP disponibles. Responde brevemente lo que hiciste.", username, userMessage)
+	prompt := fmt.Sprintf("El jugador '%s' en Minecraft dice: '%s'. Responde brevemente y ejecuta la acción apropiada si es necesario.", username, userMessage)
 
-	client := opencode.NewClient(
-		option.WithBaseURL("http://localhost:3000"),
-	)
-
-	_, err := client.Tui.AppendPrompt(ctx, opencode.TuiAppendPromptParams{
-		Text: opencode.F(prompt),
+	resp, err := opencodeClient.Session.Prompt(ctx, sessionID, opencode.SessionPromptParams{
+		Parts: opencode.F([]opencode.SessionPromptParamsPartUnion{
+			opencode.TextPartInputParam{
+				Text: opencode.F(prompt),
+				Type: opencode.F(opencode.TextPartInputTypeText),
+			},
+		}),
 	})
 	if err != nil {
-		fmt.Printf("[Agent] AppendPrompt error: %v\n", err)
+		fmt.Printf("[Agent] Prompt error: %v\n", err)
 		notifyUser(username, fmt.Sprintf("Error al procesar: %v", err))
 		return
 	}
 
-	notifyUser(username, fmt.Sprintf("Recibido: '%s'. Procesando...", userMessage))
+	var text string
+	for _, part := range resp.Parts {
+		if part.Type == opencode.PartTypeText {
+			text += part.Text
+		}
+	}
+	if text == "" {
+		text = "(sin respuesta)"
+	}
+
+	fmt.Printf("[Agent] Response for %s: %s\n", username, text)
+	notifyUser(username, text)
 }
 
 func notifyUser(username, message string) {
@@ -121,21 +171,32 @@ func notifyUser(username, message string) {
 		return
 	}
 
-	cmd := AgentCommand{
-		Action: "chat",
-		Params: map[string]interface{}{
-			"message": fmt.Sprintf("/w %s %s", username, message),
-		},
-	}
+	const chunkSize = 200
+	for len(message) > 0 {
+		chunk := message
+		if len(chunk) > chunkSize {
+			chunk = message[:chunkSize]
+			message = message[chunkSize:]
+		} else {
+			message = ""
+		}
 
-	data, err := json.Marshal(cmd)
-	if err != nil {
-		fmt.Printf("[Agent] Marshal error: %v\n", err)
-		return
-	}
+		cmd := AgentCommand{
+			Action: "chat",
+			Params: map[string]interface{}{
+				"message": fmt.Sprintf("/w %s %s", username, chunk),
+			},
+		}
 
-	token := mqttClient.Publish(mqttAgentCmd, 0, false, data)
-	if token.Wait() && token.Error() != nil {
-		fmt.Printf("[Agent] Publish error: %v\n", token.Error())
+		data, err := json.Marshal(cmd)
+		if err != nil {
+			fmt.Printf("[Agent] Marshal error: %v\n", err)
+			return
+		}
+
+		token := mqttClient.Publish(mqttAgentCmd, 0, false, data)
+		if token.Wait() && token.Error() != nil {
+			fmt.Printf("[Agent] Publish error: %v\n", token.Error())
+		}
 	}
 }

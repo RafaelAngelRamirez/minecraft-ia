@@ -251,7 +251,7 @@ class MinecraftMCPServer {
                     if (!text || text.length === 0) return;
 
                     if (position === 'chat') {
-                        const whisperMatch = text.match(/(\w+) whispers to you: (.+)/);
+                        const whisperMatch = text.match(/([\w-]+) whispers to you: (.+)/);
                         if (whisperMatch) {
                             const username = whisperMatch[1];
                             const message = whisperMatch[2];
@@ -261,14 +261,6 @@ class MinecraftMCPServer {
                             log(`[MCP] WHISPER detected - username: ${username}, message: ${message}`);
 
                             this.publishPlayerMessage(username, message, 'whisper');
-
-                            const responses = [
-                                `¡Hola ${username}! Recibí tu mensaje privado. Procesando...`,
-                                `¡Hey ${username}! Entendido, un momento...`,
-                                `${username}, mensaje recibido. Trabajando en ello...`,
-                            ];
-                            const response = responses[Math.floor(Math.random() * responses.length)];
-                            this.bot.chat(`/w ${username} ${response}`);
                         }
                     }
                 } catch (e) {
@@ -283,7 +275,7 @@ class MinecraftMCPServer {
 
                     log(`[MCP] MESSAGESTR event - position: ${position}, str: ${str}`);
 
-                    const chatMatch = str.match(/^<(\w+)>\s(.+)$/);
+                    const chatMatch = str.match(/^<([^\s>]+)>\s(.+)$/);
                     if (!chatMatch) return;
 
                     const username = chatMatch[1];
@@ -292,15 +284,6 @@ class MinecraftMCPServer {
                     if (username === BOT_USERNAME) return;
 
                     log(`[MCP] CHAT detected - username: ${username}, message: ${message}`);
-
-                    const responses = [
-                        `¡Hola ${username}! Recibido: "${message}". Procesando...`,
-                        `¡Hey ${username}! Entendido: "${message}". Un momento...`,
-                        `${username}, mensaje recibido: "${message}". Trabajando en ello...`,
-                    ];
-                    const response = responses[Math.floor(Math.random() * responses.length)];
-                    log(`[MCP] Sending response: ${response}`);
-                    this.bot.chat(response);
 
                     this.publishPlayerMessage(username, message, 'chat');
                 } catch (e) {
