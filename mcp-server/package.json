@@ -10,10 +10,11 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "mineflayer": "^4.37.1",
+    "mqtt": "^5.15.1",
     "rcon-client": "^4.2.5"
   }
 }

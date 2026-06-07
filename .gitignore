@@ -9,13 +9,19 @@ server/crash-reports/
 server/logs/
 server/*.log
 server/usercache.json
-server/replay(recordings/
 server/banned-ips.json
 server/banned-players.json
 server/ops.json
 server/whitelist.json
 server/world_stats/
 server/world_data/
+server/paper-*.jar
+server/cache/
+server/libraries/
+server/versions/
+server/eula.txt
+server/start.sh
+server/plugins/*.jar
 
 # IDE
 .idea/

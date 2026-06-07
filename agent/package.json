@@ -1,0 +1,12 @@
+{
+  "name": "minecraft-agent",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "mqtt-agent.js",
+  "scripts": {
+    "start": "node mqtt-agent.js"
+  },
+  "dependencies": {
+    "mqtt": "^5.0.0"
+  }
+}
